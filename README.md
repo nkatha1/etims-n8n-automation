@@ -66,7 +66,7 @@ You need **Docker Desktop** (or Docker with Compose v2) and **Git**.
 
 1. Clone the repo:
    ```bash
-   git clone https://github.com/<your-username>/etims-n8n-automation.git
+   git clone https://github.com/nkatha1/etims-n8n-automation.git
    cd etims-n8n-automation
    ```
 2. Create your settings file:
