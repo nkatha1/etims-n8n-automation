@@ -1,4 +1,4 @@
-# eTIMS Invoice Automation with n8n
+﻿# eTIMS Invoice Automation with n8n
 
 Automatically submit sales invoices to **KRA eTIMS** (Kenya's Electronic Tax Invoice Management System). Bad invoices are caught before they reach KRA, outages are survived, nothing is sent twice, and finance gets an email at the end of each day.
 
@@ -203,7 +203,7 @@ FORCE_REIMPORT=true docker compose run --rm n8n-setup   # reimport workflows aft
 
 ## Author
 
-**Kelvin Githu Maina** · Nairobi, Kenya
+**Patience Nkatha** · Nairobi, Kenya
 
 ## License
 
