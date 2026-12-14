@@ -1,0 +1,10 @@
+{
+  "invoiceNo": "INV-1002",
+  "date": "2026-12-14",
+  "paymentType": "mpesa",
+  "customer": { "name": "Juja Hardware Ltd", "pin": "P051234567X" },
+  "items": [
+    { "code": "CEM-50", "name": "Cement 50kg", "qty": 10, "unitPrice": 780, "taxType": "B" },
+    { "code": "NAIL-1KG", "name": "Wire nails 1kg", "qty": 5, "unitPrice": 220, "taxType": "B" }
+  ]
+}

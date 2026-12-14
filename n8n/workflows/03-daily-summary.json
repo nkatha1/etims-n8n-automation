@@ -1,0 +1,171 @@
+{
+  "id": "etimsSummary0001",
+  "name": "eTIMS 3 – Daily summary email",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 18
+            }
+          ]
+        }
+      },
+      "id": "0b9f470f-46dc-4172-80e1-ec6426e9b24e",
+      "name": "Every day at 6 PM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "etims/summary-now",
+        "options": {}
+      },
+      "id": "1df0b31c-bea0-4e17-a640-20e1d50b9308",
+      "name": "Send summary now (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "e7fd5169-dbf1-4572-a0fd-3b6993b3e3c5"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  count(*)                                              AS received,\n  count(*) FILTER (WHERE status = 'submitted')          AS submitted,\n  count(*) FILTER (WHERE status = 'failed')             AS failed,\n  count(*) FILTER (WHERE status = 'rejected')           AS rejected,\n  count(*) FILTER (WHERE status = 'dead_letter')        AS dead_letter,\n  coalesce(sum(total_amount) FILTER (WHERE status = 'submitted'), 0) AS submitted_value,\n  coalesce(sum(total_tax)    FILTER (WHERE status = 'submitted'), 0) AS submitted_tax,\n  coalesce(\n    json_agg(json_build_object('invoice_no', invoice_no, 'status', status,\n                               'attempts', attempts, 'error', last_error)\n             ORDER BY created_at)\n      FILTER (WHERE status IN ('failed', 'rejected', 'dead_letter')),\n    '[]'::json)                                         AS needs_attention\nFROM invoices\nWHERE created_at >= date_trunc('day', now() AT TIME ZONE 'Africa/Nairobi') AT TIME ZONE 'Africa/Nairobi';",
+        "options": {}
+      },
+      "id": "108ad026-cea0-40db-aa17-cfc72f029af6",
+      "name": "Today's totals",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Builds the HTML body for the daily eTIMS summary email.\nconst s = $json;\nconst kes = (n) => 'KES ' + Number(n).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst esc = (t) => String(t ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst today = new Date().toLocaleDateString('en-KE', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric' });\nconst problems = Array.isArray(s.needs_attention) ? s.needs_attention : [];\n\nconst rows = problems.map((p) =>\n  `<tr><td style=\"white-space:nowrap\">${esc(p.invoice_no)}</td><td>${esc(p.status)}</td><td style=\"text-align:right\">${p.attempts}</td><td>${esc(p.error)}</td></tr>`\n).join('');\n\nconst html = `\n<div style=\"font-family:Arial,sans-serif;color:#1f2937;max-width:640px\">\n  <h2 style=\"margin:0 0 4px\">eTIMS daily summary</h2>\n  <p style=\"margin:0 0 16px;color:#6b7280\">${today}</p>\n  <table cellpadding=\"8\" style=\"border-collapse:collapse;width:100%;margin-bottom:16px\">\n    <tr style=\"background:#f3f4f6\"><td>Invoices received</td><td style=\"text-align:right\"><b>${s.received}</b></td></tr>\n    <tr><td>Submitted to KRA</td><td style=\"text-align:right\"><b>${s.submitted}</b></td></tr>\n    <tr style=\"background:#f3f4f6\"><td>Value submitted</td><td style=\"text-align:right\"><b>${kes(s.submitted_value)}</b></td></tr>\n    <tr><td>VAT on submitted invoices</td><td style=\"text-align:right\"><b>${kes(s.submitted_tax)}</b></td></tr>\n    <tr style=\"background:#f3f4f6\"><td>Waiting to retry</td><td style=\"text-align:right\"><b>${s.failed}</b></td></tr>\n    <tr><td>Rejected</td><td style=\"text-align:right\"><b>${s.rejected}</b></td></tr>\n    <tr style=\"background:#f3f4f6\"><td>Dead letter (needs a person)</td><td style=\"text-align:right\"><b>${s.dead_letter}</b></td></tr>\n  </table>\n  ${problems.length\n    ? `<h3 style=\"margin:16px 0 8px\">Needs attention</h3>\n       <table cellpadding=\"6\" border=\"1\" style=\"border-collapse:collapse;width:100%;font-size:13px;border-color:#e5e7eb\">\n         <tr style=\"background:#f3f4f6\"><th align=\"left\">Invoice</th><th align=\"left\">Status</th><th>Attempts</th><th align=\"left\">Reason</th></tr>\n         ${rows}\n       </table>`\n    : '<p>✅ Every invoice received today was accepted by eTIMS.</p>'}\n</div>`;\n\nconst flagged = Number(s.failed) + Number(s.rejected) + Number(s.dead_letter);\nconst subject = `eTIMS ${today}: ${s.submitted}/${s.received} submitted` + (flagged ? ` · ${flagged} need attention` : '');\nreturn { json: { subject, html } };"
+      },
+      "id": "e9a59570-e97c-4daa-bfe4-8b09f274f0b9",
+      "name": "Build email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SUMMARY_FROM_EMAIL }}",
+        "toEmail": "={{ $env.SUMMARY_TO_EMAIL }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "4a06f992-3329-4d1f-8d29-d5e52fba74a0",
+      "name": "Email the summary",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "mailpitSmtp00001",
+          "name": "Mailpit SMTP (demo)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Daily summary\nAt 6 PM Nairobi time (or POST `/webhook/etims/summary-now`), email today's totals and every invoice that needs attention.",
+        "width": 440,
+        "height": 180,
+        "color": 5
+      },
+      "id": "ea9f9fb2-d759-4569-b555-491f3af2eb69",
+      "name": "Note 1a1b",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Every day at 6 PM": {
+      "main": [
+        [
+          {
+            "node": "Today's totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send summary now (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Today's totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Today's totals": {
+      "main": [
+        [
+          {
+            "node": "Build email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email": {
+      "main": [
+        [
+          {
+            "node": "Email the summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Nairobi"
+  },
+  "pinData": {},
+  "tags": []
+}

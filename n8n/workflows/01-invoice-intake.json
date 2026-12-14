@@ -1,0 +1,552 @@
+{
+  "id": "etimsIntake00001",
+  "name": "eTIMS 1 – Invoice intake",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "etims/invoice",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c8557f68-10e9-48f4-b2b5-8c9c86effbd6",
+      "name": "Invoice webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "e27fd926-7d89-41a8-8b03-c05a606fd60d"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Turns a simple business invoice into an eTIMS OSCU sales payload,\n// and collects every validation problem instead of stopping at the first.\nconst inv = $json.body ?? $json;\nconst errors = [];\n\nconst PIN = /^[AP]\\d{9}[A-Z]$/;                         // KRA PIN, e.g. P051234567X\nconst RATES = { A: 0, B: 16, C: 0, D: 0, E: 8 };        // eTIMS tax types (A exempt, B 16%, C zero-rated, D non-VAT, E 8%)\nconst PAY = { cash: '01', credit: '02', card: '05', mpesa: '06', mobile_money: '06', other: '07' };\nconst round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;\n\nconst sellerPin = $env.ETIMS_TIN;\nif (!PIN.test(sellerPin || '')) errors.push(`Seller PIN (ETIMS_TIN) \"${sellerPin}\" is not a valid KRA PIN`);\n\nif (!inv.invoiceNo || !/^[A-Za-z0-9-]{3,30}$/.test(String(inv.invoiceNo)))\n  errors.push('invoiceNo must be 3-30 letters, digits or dashes');\nif (!inv.date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(inv.date) || isNaN(Date.parse(inv.date)))\n  errors.push('date must be in YYYY-MM-DD format');\nif (inv.customer?.pin && !PIN.test(inv.customer.pin))\n  errors.push(`customer.pin \"${inv.customer.pin}\" is not a valid KRA PIN (expected e.g. A123456789B)`);\nconst paymentType = inv.paymentType ?? 'cash';\nif (!PAY[paymentType]) errors.push(`paymentType must be one of: ${Object.keys(PAY).join(', ')}`);\n\nconst items = Array.isArray(inv.items) ? inv.items : [];\nif (items.length === 0) errors.push('items must contain at least one line');\n\nconst taxbl = { A: 0, B: 0, C: 0, D: 0, E: 0 };\nconst tax = { A: 0, B: 0, C: 0, D: 0, E: 0 };\n\nconst itemList = items.map((it, i) => {\n  const line = i + 1;\n  const qty = Number(it.qty);\n  const price = Number(it.unitPrice);\n  const type = String(it.taxType ?? 'B').toUpperCase();\n  if (!it.name) errors.push(`items[${line}]: name is required`);\n  if (!(qty > 0)) errors.push(`items[${line}]: qty must be greater than 0`);\n  if (!(price >= 0)) errors.push(`items[${line}]: unitPrice must be 0 or more`);\n  if (!(type in RATES)) errors.push(`items[${line}]: taxType must be A, B, C, D or E`);\n\n  // Prices are tax-inclusive, as on a Kenyan till receipt.\n  const total = round2(qty * price);\n  const rate = RATES[type] ?? 0;\n  const lineTax = round2((total * rate) / (100 + rate));\n  if (type in RATES) { taxbl[type] = round2(taxbl[type] + total); tax[type] = round2(tax[type] + lineTax); }\n\n  return {\n    itemSeq: line, itemCd: it.code ?? `ITEM-${line}`, itemClsCd: it.classCode ?? '99000000',\n    itemNm: it.name, pkgUnitCd: 'NT', pkg: qty, qtyUnitCd: 'U', qty, prc: price,\n    splyAmt: total, dcRt: 0, dcAmt: 0, taxTyCd: type, taxblAmt: total, taxAmt: lineTax, totAmt: total,\n  };\n});\n\nconst totAmt = round2(itemList.reduce((s, x) => s + x.totAmt, 0));\nconst totTaxAmt = round2(Object.values(tax).reduce((s, x) => s + x, 0));\nconst ymd = String(inv.date ?? '').replace(/-/g, '');\n\nconst oscuPayload = {\n  tin: sellerPin, bhfId: $env.ETIMS_BRANCH_ID ?? '00',\n  invcNo: inv.invoiceNo, orgInvcNo: 0,\n  custTin: inv.customer?.pin ?? null, custNm: inv.customer?.name ?? null,\n  salesTyCd: 'N', rcptTyCd: 'S', pmtTyCd: PAY[paymentType] ?? '01', salesSttsCd: '02',\n  cfmDt: `${ymd}000000`, salesDt: ymd,\n  totItemCnt: itemList.length,\n  taxblAmtA: taxbl.A, taxblAmtB: taxbl.B, taxblAmtC: taxbl.C, taxblAmtD: taxbl.D, taxblAmtE: taxbl.E,\n  taxRtA: RATES.A, taxRtB: RATES.B, taxRtC: RATES.C, taxRtD: RATES.D, taxRtE: RATES.E,\n  taxAmtA: tax.A, taxAmtB: tax.B, taxAmtC: tax.C, taxAmtD: tax.D, taxAmtE: tax.E,\n  totTaxblAmt: totAmt, totTaxAmt, totAmt,\n  itemList,\n};\n\nreturn {\n  json: {\n    valid: errors.length === 0,\n    errors,\n    invoiceNo: String(inv.invoiceNo ?? `UNKNOWN-${Date.now()}`),\n    customerName: inv.customer?.name ?? null,\n    customerPin: inv.customer?.pin ?? null,\n    totalAmount: totAmt,\n    totalTax: totTaxAmt,\n    sourcePayload: inv,\n    oscuPayload,\n  },\n};"
+      },
+      "id": "24a66db7-03b1-47e0-95f2-e9b73f35981b",
+      "name": "Validate & build eTIMS payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "53b8fd22-bf49-4df9-a552-3e42b8336fa4",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4569ff47-6f91-42bf-9357-c45552e5795c",
+      "name": "Is valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO invoices (invoice_no, customer_name, customer_pin, status, source_payload, last_error)\nVALUES ($1, $2, $3, 'rejected', $4::jsonb, $5)\nON CONFLICT (invoice_no) DO NOTHING;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoiceNo, $json.customerName, $json.customerPin, JSON.stringify($json.sourcePayload), $json.errors.join('; ')] }}"
+        }
+      },
+      "id": "6be0ee8b-c647-4529-ae3a-6401273eaa36",
+      "name": "Record invalid invoice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        520
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'invalid', invoiceNo: $('Validate & build eTIMS payload').item.json.invoiceNo, errors: $('Validate & build eTIMS payload').item.json.errors }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "c255f1d5-2c02-408c-a4aa-fb241432138f",
+      "name": "Respond 422 invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO invoices (invoice_no, customer_name, customer_pin, total_amount, total_tax, source_payload, oscu_payload)\n  VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)\n  ON CONFLICT (invoice_no) DO NOTHING\n  RETURNING id\n)\nSELECT EXISTS (SELECT 1 FROM ins) AS inserted,\n       (SELECT status FROM invoices WHERE invoice_no = $1) AS existing_status;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoiceNo, $json.customerName, $json.customerPin, $json.totalAmount, $json.totalTax, JSON.stringify($json.sourcePayload), JSON.stringify($json.oscuPayload)] }}"
+        }
+      },
+      "id": "1263de75-31c5-403b-b945-4087814a0b5d",
+      "name": "Record as received (dedupe)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a0f4f3f6-84b3-4d0d-afc8-d252304e536c",
+              "leftValue": "={{ $json.inserted }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1cd4786c-213f-484a-93b0-dd0662ec973d",
+      "name": "New invoice?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'duplicate', invoiceNo: $('Validate & build eTIMS payload').item.json.invoiceNo, currentStatus: $json.existing_status }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "id": "dbeb3573-fa4f-4e83-8b15-7ea6d70a1f06",
+      "name": "Respond 409 duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ETIMS_BASE_URL }}/saveTrnsSalesOsdc",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "tin",
+              "value": "={{ $env.ETIMS_TIN }}"
+            },
+            {
+              "name": "bhfId",
+              "value": "={{ $env.ETIMS_BRANCH_ID }}"
+            },
+            {
+              "name": "cmcKey",
+              "value": "={{ $env.ETIMS_CMC_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Validate & build eTIMS payload').item.json.oscuPayload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "1e284311-ae5b-4664-9454-9ccb5d5ce7b5",
+      "name": "Submit to eTIMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0ccd5c2d-019c-41c3-82e6-e82a51834b3b",
+              "leftValue": "={{ $json.resultCd }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "000"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "50e4a565-3a25-4070-b41b-79ef867b288f",
+      "name": "Accepted by eTIMS?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE invoices\n     SET status = 'submitted', attempts = attempts + 1,\n         etims_receipt_no = $2, etims_signature = $3,\n         etims_internal_data = $4, etims_sdc_datetime = $5,\n         last_error = NULL, updated_at = now()\n   WHERE invoice_no = $1\n  RETURNING invoice_no, etims_receipt_no\n)\nINSERT INTO submission_log (invoice_no, outcome, result_cd, message)\nSELECT invoice_no, 'accepted', '000', 'Receipt ' || etims_receipt_no FROM u\nRETURNING invoice_no;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate & build eTIMS payload').item.json.invoiceNo, $json.data.curRcptNo, $json.data.rcptSign, $json.data.intrlData, $json.data.sdcDateTime] }}"
+        }
+      },
+      "id": "bc193838-4158-4d5b-b23a-02c773b1caa9",
+      "name": "Mark submitted",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1560,
+        -100
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'submitted', invoiceNo: $('Validate & build eTIMS payload').item.json.invoiceNo, receipt: $('Submit to eTIMS').item.json.data }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "46ce0e01-52be-4c96-9b76-310c45bd003c",
+      "name": "Respond 200 receipt",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1780,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE invoices\n     SET status = 'rejected', attempts = attempts + 1,\n         last_error = $3, updated_at = now()\n   WHERE invoice_no = $1\n  RETURNING invoice_no\n)\nINSERT INTO submission_log (invoice_no, outcome, result_cd, message)\nSELECT invoice_no, 'rejected', $2, $3 FROM u\nRETURNING invoice_no;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate & build eTIMS payload').item.json.invoiceNo, $json.resultCd, $json.resultMsg] }}"
+        }
+      },
+      "id": "6c46b00e-61e2-4644-995f-08f466670d24",
+      "name": "Mark rejected by eTIMS",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1560,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'rejected', invoiceNo: $('Validate & build eTIMS payload').item.json.invoiceNo, resultCd: $('Submit to eTIMS').item.json.resultCd, message: $('Submit to eTIMS').item.json.resultMsg }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "ed48ac99-8fea-40f1-b1ef-7a1c2ac2b4bc",
+      "name": "Respond 422 rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1780,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE invoices\n     SET status = CASE WHEN attempts + 1 >= $3 THEN 'dead_letter' ELSE 'failed' END,\n         attempts = attempts + 1, last_error = $2, updated_at = now()\n   WHERE invoice_no = $1\n  RETURNING invoice_no, status, attempts\n)\nINSERT INTO submission_log (invoice_no, outcome, message)\nSELECT invoice_no, 'error', $2 FROM u\nRETURNING invoice_no, (SELECT status FROM u) AS status, (SELECT attempts FROM u) AS attempts;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate & build eTIMS payload').item.json.invoiceNo, (() => { const e = $json.error; const raw = typeof e === 'string' ? e : (e?.message || JSON.stringify(e) || 'Unknown error'); const msg = raw.match(/resultMsg\\\\?\"\\s*:\\s*\\\\?\"([^\"\\\\]+)/); const code = raw.match(/^(\\d{3})\\b/); return msg ? `eTIMS unreachable (HTTP ${code ? code[1] : '?'}): ${msg[1]}` : raw.slice(0, 300); })(), Number($env.ETIMS_MAX_ATTEMPTS || 5)] }}"
+        }
+      },
+      "id": "58ac9e98-4848-4550-8e1b-e1c2cc3ea372",
+      "name": "Queue for retry",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1340,
+        260
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: $json.status === 'dead_letter' ? 'dead_letter' : 'queued_for_retry', invoiceNo: $('Validate & build eTIMS payload').item.json.invoiceNo, attempts: $json.attempts, message: 'eTIMS is unreachable. The invoice is saved and will be retried automatically.' }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "a4dbc483-3b76-499d-aee5-27e1380f5ae9",
+      "name": "Respond 202 queued",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## eTIMS invoice intake\nPOST an invoice to `/webhook/etims/invoice`.\n\n1. Validates PINs, dates, items and tax types\n2. Saves it once (duplicates get **409**)\n3. Sends it to eTIMS, retrying 3x on network errors\n4. Records the receipt, the rejection, or queues it for the retry workflow",
+        "width": 420,
+        "height": 260,
+        "color": 5
+      },
+      "id": "dc8a7610-5d55-4d67-ba55-1c3ccd7c6929",
+      "name": "Note 8d87",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -40
+      ]
+    }
+  ],
+  "connections": {
+    "Invoice webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate & build eTIMS payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & build eTIMS payload": {
+      "main": [
+        [
+          {
+            "node": "Is valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is valid?": {
+      "main": [
+        [
+          {
+            "node": "Record as received (dedupe)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record invalid invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record invalid invoice": {
+      "main": [
+        [
+          {
+            "node": "Respond 422 invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record as received (dedupe)": {
+      "main": [
+        [
+          {
+            "node": "New invoice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New invoice?": {
+      "main": [
+        [
+          {
+            "node": "Submit to eTIMS",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 409 duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit to eTIMS": {
+      "main": [
+        [
+          {
+            "node": "Accepted by eTIMS?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue for retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted by eTIMS?": {
+      "main": [
+        [
+          {
+            "node": "Mark submitted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark rejected by eTIMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark submitted": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark rejected by eTIMS": {
+      "main": [
+        [
+          {
+            "node": "Respond 422 rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue for retry": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 queued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Nairobi"
+  },
+  "pinData": {},
+  "tags": []
+}

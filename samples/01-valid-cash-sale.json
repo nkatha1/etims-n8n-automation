@@ -1,0 +1,11 @@
+{
+  "invoiceNo": "INV-1001",
+  "date": "2026-12-14",
+  "paymentType": "cash",
+  "customer": { "name": "Walk-in customer" },
+  "items": [
+    { "code": "UNGA-2KG", "name": "Maize flour 2kg", "qty": 2, "unitPrice": 230, "taxType": "B" },
+    { "code": "MILK-500", "name": "Fresh milk 500ml", "qty": 3, "unitPrice": 65, "taxType": "A" },
+    { "code": "LPG-6KG", "name": "LPG gas refill 6kg", "qty": 1, "unitPrice": 1350, "taxType": "E" }
+  ]
+}

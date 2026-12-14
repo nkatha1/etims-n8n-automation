@@ -1,0 +1,9 @@
+{
+  "invoiceNo": "INV-1005",
+  "date": "2026-12-14",
+  "paymentType": "credit",
+  "customer": { "name": "Westlands Salon", "pin": "P053456789Z" },
+  "items": [
+    { "code": "SHAMP-1L", "name": "Salon shampoo 1L", "qty": 6, "unitPrice": 850, "taxType": "B" }
+  ]
+}

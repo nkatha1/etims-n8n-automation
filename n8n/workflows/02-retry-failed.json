@@ -1,0 +1,300 @@
+{
+  "id": "etimsRetry000001",
+  "name": "eTIMS 2 – Retry failed submissions",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "946c85c3-21f9-4edb-9dc8-8f8a6e1dbec9",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "etims/retry-now",
+        "options": {}
+      },
+      "id": "a6cc8015-0394-4867-bf2d-a7d1c6e0e21f",
+      "name": "Retry now (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "3214a7fe-2d85-4015-b24a-1048a60af9b4"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT invoice_no, oscu_payload, attempts\n  FROM invoices\n WHERE status = 'failed'\n ORDER BY updated_at\n LIMIT 50;",
+        "options": {}
+      },
+      "id": "d76f3078-6a38-45ac-842a-b890544d4fd0",
+      "name": "Load failed invoices",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ETIMS_BASE_URL }}/saveTrnsSalesOsdc",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "tin",
+              "value": "={{ $env.ETIMS_TIN }}"
+            },
+            {
+              "name": "bhfId",
+              "value": "={{ $env.ETIMS_BRANCH_ID }}"
+            },
+            {
+              "name": "cmcKey",
+              "value": "={{ $env.ETIMS_CMC_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.oscu_payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "f8b1c18d-e3ec-416b-a0c8-82701ff239de",
+      "name": "Resubmit to eTIMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b70e3588-b7ce-4ba0-8093-aa47a866ef84",
+              "leftValue": "={{ $json.resultCd }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "000"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "591f335f-9b76-43e5-96c2-538fae7311c6",
+      "name": "Accepted by eTIMS?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE invoices\n     SET status = 'submitted', attempts = attempts + 1,\n         etims_receipt_no = $2, etims_signature = $3,\n         etims_internal_data = $4, etims_sdc_datetime = $5,\n         last_error = NULL, updated_at = now()\n   WHERE invoice_no = $1\n  RETURNING invoice_no, etims_receipt_no\n)\nINSERT INTO submission_log (invoice_no, outcome, result_cd, message)\nSELECT invoice_no, 'accepted', '000', 'Receipt ' || etims_receipt_no FROM u\nRETURNING invoice_no;",
+        "options": {
+          "queryReplacement": "={{ [$('Load failed invoices').item.json.invoice_no, $json.data.curRcptNo, $json.data.rcptSign, $json.data.intrlData, $json.data.sdcDateTime] }}"
+        }
+      },
+      "id": "55b822bc-26c4-44ba-89d4-8314c8e8098d",
+      "name": "Mark submitted",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE invoices\n     SET status = 'rejected', attempts = attempts + 1,\n         last_error = $3, updated_at = now()\n   WHERE invoice_no = $1\n  RETURNING invoice_no\n)\nINSERT INTO submission_log (invoice_no, outcome, result_cd, message)\nSELECT invoice_no, 'rejected', $2, $3 FROM u\nRETURNING invoice_no;",
+        "options": {
+          "queryReplacement": "={{ [$('Load failed invoices').item.json.invoice_no, $json.resultCd, $json.resultMsg] }}"
+        }
+      },
+      "id": "76684ba5-a6a7-41cc-bd0c-da3fbc96d224",
+      "name": "Mark rejected by eTIMS",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE invoices\n     SET status = CASE WHEN attempts + 1 >= $3 THEN 'dead_letter' ELSE 'failed' END,\n         attempts = attempts + 1, last_error = $2, updated_at = now()\n   WHERE invoice_no = $1\n  RETURNING invoice_no, status, attempts\n)\nINSERT INTO submission_log (invoice_no, outcome, message)\nSELECT invoice_no, 'error', $2 FROM u\nRETURNING invoice_no, (SELECT status FROM u) AS status, (SELECT attempts FROM u) AS attempts;",
+        "options": {
+          "queryReplacement": "={{ [$('Load failed invoices').item.json.invoice_no, (() => { const e = $json.error; const raw = typeof e === 'string' ? e : (e?.message || JSON.stringify(e) || 'Unknown error'); const msg = raw.match(/resultMsg\\\\?\"\\s*:\\s*\\\\?\"([^\"\\\\]+)/); const code = raw.match(/^(\\d{3})\\b/); return msg ? `eTIMS unreachable (HTTP ${code ? code[1] : '?'}): ${msg[1]}` : raw.slice(0, 300); })(), Number($env.ETIMS_MAX_ATTEMPTS || 5)] }}"
+        }
+      },
+      "id": "5da83789-60a1-4d9d-ad54-c7d3ce604cca",
+      "name": "Count attempt / dead-letter",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        460
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "etimsPostgres001",
+          "name": "eTIMS Audit DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Retry queue\nEvery 15 minutes (or POST `/webhook/etims/retry-now`), resend invoices that failed because eTIMS was unreachable.\n\nAfter `ETIMS_MAX_ATTEMPTS` (default 5) an invoice moves to **dead_letter** for a person to check.",
+        "width": 440,
+        "height": 220,
+        "color": 5
+      },
+      "id": "77b5edca-f8a6-41a2-a8be-4ce3a88d1a9d",
+      "name": "Note 5803",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -60
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Load failed invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry now (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Load failed invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load failed invoices": {
+      "main": [
+        [
+          {
+            "node": "Resubmit to eTIMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resubmit to eTIMS": {
+      "main": [
+        [
+          {
+            "node": "Accepted by eTIMS?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Count attempt / dead-letter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted by eTIMS?": {
+      "main": [
+        [
+          {
+            "node": "Mark submitted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark rejected by eTIMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Nairobi"
+  },
+  "pinData": {},
+  "tags": []
+}

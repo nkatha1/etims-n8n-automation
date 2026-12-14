@@ -1,0 +1,10 @@
+{
+  "invoiceNo": "INV-1003",
+  "date": "2026-12-14",
+  "paymentType": "cheque",
+  "customer": { "name": "Typo Traders", "pin": "P05123X" },
+  "items": [
+    { "code": "SOAP", "name": "Bar soap", "qty": 0, "unitPrice": 120, "taxType": "B" },
+    { "code": "RICE", "name": "Pishori rice 1kg", "qty": 2, "unitPrice": 210, "taxType": "Z" }
+  ]
+}

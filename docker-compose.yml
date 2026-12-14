@@ -1,0 +1,89 @@
+name: etims-n8n
+
+x-n8n-env: &n8n-env
+  GENERIC_TIMEZONE: Africa/Nairobi
+  TZ: Africa/Nairobi
+  N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env}
+  N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # workflows read eTIMS settings from env
+  N8N_DIAGNOSTICS_ENABLED: "false"
+  WEBHOOK_URL: http://localhost:5678/
+  # Values the workflows use
+  ETIMS_BASE_URL: ${ETIMS_BASE_URL}
+  ETIMS_TIN: ${ETIMS_TIN}
+  ETIMS_BRANCH_ID: ${ETIMS_BRANCH_ID}
+  ETIMS_CMC_KEY: ${ETIMS_CMC_KEY}
+  ETIMS_MAX_ATTEMPTS: ${ETIMS_MAX_ATTEMPTS:-5}
+  SUMMARY_FROM_EMAIL: ${SUMMARY_FROM_EMAIL}
+  SUMMARY_TO_EMAIL: ${SUMMARY_TO_EMAIL}
+  # Values the one-time setup uses to build credentials
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "5433:5432"   # inspect with: psql -h localhost -p 5433 -U etims etims
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mock-etims:
+    build: ./mock-etims
+    environment:
+      MOCK_CMC_KEY: ${ETIMS_CMC_KEY}
+      CHAOS_RATE: ${MOCK_CHAOS_RATE:-0}
+      FLAKY_INVOICES: ${MOCK_FLAKY_INVOICES:-}
+      ALWAYS_DOWN_INVOICES: ${MOCK_ALWAYS_DOWN_INVOICES:-}
+    ports:
+      - "8088:8088"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # inbox UI: http://localhost:8025
+
+  n8n-setup:
+    image: n8nio/n8n:${N8N_VERSION:-2.49.9}
+    entrypoint: ["/bin/sh", "/setup/import.sh"]
+    environment: *n8n-env
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/setup:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  n8n:
+    image: n8nio/n8n:${N8N_VERSION:-2.49.9}
+    environment: *n8n-env
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      n8n-setup:
+        condition: service_completed_successfully
+      mock-etims:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  n8n_data:

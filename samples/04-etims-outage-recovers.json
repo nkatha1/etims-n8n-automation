@@ -1,0 +1,10 @@
+{
+  "invoiceNo": "INV-1004",
+  "date": "2026-12-14",
+  "paymentType": "card",
+  "customer": { "name": "Kilimani Agrovet", "pin": "P052345678Y" },
+  "items": [
+    { "code": "DAP-50", "name": "DAP fertiliser 50kg", "qty": 4, "unitPrice": 3500, "taxType": "A" },
+    { "code": "SPRAY-16L", "name": "Knapsack sprayer 16L", "qty": 1, "unitPrice": 2900, "taxType": "B" }
+  ]
+}
