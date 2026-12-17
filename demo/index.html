@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eTIMS Invoice Automation: browser demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6ebf1;--sheet:#fff;--ink:#1c2433;--muted:#5a6576;--rule:#cfd6e0;--ok:#1d7a4d;--bad:#b3261e;--wait:#9a6200;--dead:#5b4b8a;
+--font:"Public Sans","Segoe UI",system-ui,sans-serif;--slip:"Courier Prime","Courier New",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font);font-variant-numeric:tabular-nums}
+.wrap{width:min(1180px,100% - 2.5rem);margin-inline:auto}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.demo-bar{background:var(--ink);color:#fff;font-size:.92rem}
+.demo-bar .wrap{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;justify-content:space-between;padding:.65rem 0}
+.demo-bar a{color:#fff;font-weight:700}
+header{padding:2.4rem 0 1.4rem}
+h1{margin:0;font-size:clamp(2rem,5vw,3.2rem);font-weight:800;letter-spacing:-.02em;line-height:1}
+.lede{margin:.7rem 0 0;color:var(--muted);max-width:44rem}
+.controls{display:flex;flex-wrap:wrap;gap:.6rem;padding:1rem 0;border-top:2px solid var(--ink);border-bottom:1px solid var(--rule)}
+button{font:600 .95rem var(--font);cursor:pointer;border-radius:8px;border:2px solid var(--ink);padding:.55rem .95rem;background:var(--sheet);color:var(--ink)}
+button.main{background:var(--ink);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.hint{flex-basis:100%;margin:.2rem 0 0;font-size:.88rem;color:var(--muted)}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:2rem;margin:1.6rem 0 2rem;align-items:start}
+h2{font-size:1.15rem;margin:0 0 .8rem}
+.slips{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:1rem}
+.slip{background:var(--sheet);padding:1rem 1rem 1.1rem;font-family:var(--slip);font-size:.88rem;position:relative;
+  box-shadow:0 1px 0 var(--rule);clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),95% 100%,90% calc(100% - 6px),85% 100%,80% calc(100% - 6px),75% 100%,70% calc(100% - 6px),65% 100%,60% calc(100% - 6px),55% 100%,50% calc(100% - 6px),45% 100%,40% calc(100% - 6px),35% 100%,30% calc(100% - 6px),25% 100%,20% calc(100% - 6px),15% 100%,10% calc(100% - 6px),5% 100%,0 calc(100% - 6px))}
+.slip .no{font-weight:700;font-size:1rem}
+.slip .no,.slip .cust{padding-right:7.5rem}
+.slip .cust{color:var(--muted)}
+.slip table{width:100%;border-collapse:collapse;margin:.6rem 0;border-top:1px dashed var(--rule);border-bottom:1px dashed var(--rule)}
+.slip td{padding:.15rem 0;vertical-align:top}
+.slip td:last-child{text-align:right;white-space:nowrap}
+.slip .tot{display:flex;justify-content:space-between;font-weight:700}
+.slip .vat{display:flex;justify-content:space-between;color:var(--muted)}
+.slip .send{margin-top:.8rem;font-family:var(--font);font-size:.85rem;padding:.35rem .7rem}
+.stamp{position:absolute;top:.9rem;right:.8rem;font:800 .78rem var(--font);letter-spacing:.06em;padding:.15rem .45rem;border:2.5px solid currentColor;border-radius:4px;transform:rotate(-6deg);background:rgba(255,255,255,.85)}
+.stamp.new{color:var(--muted);transform:none;border-width:1.5px;font-weight:600}
+.stamp.submitted{color:var(--ok)}.stamp.rejected{color:var(--bad)}.stamp.failed{color:var(--wait)}.stamp.dead_letter{color:var(--dead)}
+.why{margin:.5rem 0 0;padding:.5rem .6rem;background:#fbeceb;color:var(--bad);font-family:var(--font);font-size:.84rem;border-radius:4px}
+.why ul{margin:.2rem 0 0;padding-left:1.1rem}
+.note{margin:.5rem 0 0;font-family:var(--font);font-size:.84rem;color:var(--muted)}
+.log{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;max-height:640px;overflow:auto}
+.log ol{list-style:none;margin:0;padding:0}
+.log li{padding:.7rem .9rem;border-top:1px solid var(--rule);display:grid;grid-template-columns:auto 1fr;gap:.1rem .8rem}
+.log li:first-child{border-top:0}
+.log .code{font:700 .8rem var(--slip);padding:.05rem .4rem;border-radius:4px;color:#fff;align-self:start;margin-top:.15rem;min-width:3.2rem;text-align:center}
+.c200{background:var(--ok)}.c422,.c409{background:var(--bad)}.c503,.c202{background:var(--wait)}.cdead{background:var(--dead)}.cinfo{background:var(--muted)}
+.log .msg b{display:block}
+.log .msg span{color:var(--muted);font-size:.9rem}
+.log .empty{display:block;color:var(--muted)}
+.email{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:1.4rem;margin-bottom:2.5rem}
+.email .hdr{font-size:.88rem;color:var(--muted);border-bottom:1px solid var(--rule);padding-bottom:.7rem;margin-bottom:1rem}
+.email table{border-collapse:collapse;width:100%;max-width:640px}
+.email td,.email th{text-align:left;padding:.35rem .6rem .35rem 0;border-bottom:1px solid var(--rule)}
+.email td.n{text-align:right}
+.email h3{margin:1.2rem 0 .4rem;font-size:1rem}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--rule);padding:1.2rem 0 2.5rem}
+@media (max-width:860px){.grid{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:no-preference){.slip.flash{animation:flash .6s ease}@keyframes flash{from{transform:translateY(-4px)}to{transform:none}}}
+</style>
+</head>
+<body>
+<div class="demo-bar"><div class="wrap">
+  <span><b>Browser demo.</b> The same rules as the real n8n and PostgreSQL workflows, running on this page with made-up invoices and a pretend eTIMS. Refresh to start again.</span>
+  <a href="https://github.com/nkatha1/etims-n8n-automation">See the real code on GitHub</a>
+</div></div>
+
+<div class="wrap">
+  <header>
+    <h1>eTIMS Invoice Automation</h1>
+    <p class="lede">Sales invoices go to KRA eTIMS on their own. Bad ones are stopped before KRA sees them, outages are retried, nothing is sent twice, and finance gets a summary at the end of the day.</p>
+  </header>
+
+  <div class="controls">
+    <button class="main" id="send-all">Send all invoices to eTIMS</button>
+    <button id="retry" disabled>Run the retry queue</button>
+    <button id="again" disabled>Send INV-1001 again</button>
+    <button id="summary">Email today's summary</button>
+    <p class="hint">In this demo, eTIMS is down for INV-1004's first 3 calls and always down for INV-1005, so you can watch the retry queue and the dead-letter queue work. The real retry queue runs every 15 minutes.</p>
+  </div>
+
+  <div class="grid">
+    <section aria-labelledby="slips-title">
+      <h2 id="slips-title">Invoices from the till</h2>
+      <div class="slips" id="slips"></div>
+    </section>
+    <section aria-labelledby="log-title">
+      <h2 id="log-title">What happened</h2>
+      <div class="log"><ol id="log" aria-live="polite"><li><span class="msg empty">Send an invoice to see each step here.</span></li></ol></div>
+    </section>
+  </div>
+
+  <section id="email-wrap" hidden aria-labelledby="email-title">
+    <h2 id="email-title">Daily summary email</h2>
+    <div class="email" id="email"></div>
+  </section>
+
+  <footer>Built by Patience Nkatha with n8n, PostgreSQL and Docker. The real project talks to a mock of KRA's eTIMS API. Not affiliated with KRA.</footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var SELLER_PIN = "P051111111A", MAX_ATTEMPTS = 3, TRIES_PER_CALL = 3;
+  var PIN = /^[AP]\d{9}[A-Z]$/;
+  var RATES = { A: 0, B: 16, C: 0, D: 0, E: 8 };
+  var PAY = { cash: "01", credit: "02", card: "05", mpesa: "06", mobile_money: "06", other: "07" };
+  var round2 = function (n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; };
+  var money = function (n) { return Number(n).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // The same five sample invoices as samples/*.json in the repo.
+  var samples = [
+    { invoiceNo: "INV-1001", date: "2026-12-14", paymentType: "cash", customer: { name: "Walk-in customer" },
+      items: [{ name: "Maize flour 2kg", qty: 2, unitPrice: 230, taxType: "B" }, { name: "Fresh milk 500ml", qty: 3, unitPrice: 65, taxType: "A" }, { name: "LPG gas refill 6kg", qty: 1, unitPrice: 1350, taxType: "E" }] },
+    { invoiceNo: "INV-1002", date: "2026-12-14", paymentType: "mpesa", customer: { name: "Juja Hardware Ltd", pin: "P051234567X" },
+      items: [{ name: "Cement 50kg", qty: 10, unitPrice: 780, taxType: "B" }, { name: "Wire nails 1kg", qty: 5, unitPrice: 220, taxType: "B" }] },
+    { invoiceNo: "INV-1003", date: "2026-12-14", paymentType: "cheque", customer: { name: "Typo Traders", pin: "P05123X" },
+      items: [{ name: "Bar soap", qty: 0, unitPrice: 120, taxType: "B" }, { name: "Pishori rice 1kg", qty: 2, unitPrice: 210, taxType: "Z" }] },
+    { invoiceNo: "INV-1004", date: "2026-12-14", paymentType: "card", customer: { name: "Kilimani Agrovet", pin: "P052345678Y" },
+      items: [{ name: "DAP fertiliser 50kg", qty: 4, unitPrice: 3500, taxType: "A" }, { name: "Knapsack sprayer 16L", qty: 1, unitPrice: 2900, taxType: "B" }] },
+    { invoiceNo: "INV-1005", date: "2026-12-14", paymentType: "credit", customer: { name: "Westlands Salon", pin: "P053456789Z" },
+      items: [{ name: "Salon shampoo 1L", qty: 6, unitPrice: 850, taxType: "B" }] }
+  ];
+
+  // Workflow 1, step 1: check everything and list every problem at once.
+  function check(inv) {
+    var errors = [];
+    if (!PIN.test(SELLER_PIN)) errors.push("Seller PIN is not a valid KRA PIN");
+    if (!/^[A-Za-z0-9-]{3,30}$/.test(inv.invoiceNo || "")) errors.push("invoiceNo must be 3-30 letters, digits or dashes");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(inv.date || "")) errors.push("date must be in YYYY-MM-DD format");
+    if (inv.customer && inv.customer.pin && !PIN.test(inv.customer.pin)) errors.push('customer.pin "' + inv.customer.pin + '" is not a valid KRA PIN (expected e.g. A123456789B)');
+    if (!PAY[inv.paymentType || "cash"]) errors.push("paymentType must be one of: " + Object.keys(PAY).join(", "));
+    var total = 0, vat = 0;
+    (inv.items || []).forEach(function (it, i) {
+      var line = i + 1, type = String(it.taxType || "B").toUpperCase();
+      if (!(Number(it.qty) > 0)) errors.push("items[" + line + "]: qty must be greater than 0");
+      if (!(type in RATES)) errors.push("items[" + line + "]: taxType must be A, B, C, D or E");
+      var lineTotal = round2(it.qty * it.unitPrice), rate = RATES[type] || 0;
+      total = round2(total + lineTotal);
+      if (type in RATES) vat = round2(vat + round2(lineTotal * rate / (100 + rate)));
+    });
+    if (!(inv.items || []).length) errors.push("items must contain at least one line");
+    return { errors: errors, total: total, vat: vat };
+  }
+
+  // The pretend eTIMS: INV-1004 fails its first 3 calls, INV-1005 always fails.
+  var calls = {}, receiptNo = 0, issued = {};
+  function etims(invoiceNo) {
+    calls[invoiceNo] = (calls[invoiceNo] || 0) + 1;
+    if (invoiceNo === "INV-1005" || (invoiceNo === "INV-1004" && calls[invoiceNo] <= 3)) return { status: 503 };
+    if (!issued[invoiceNo]) { receiptNo += 1; issued[invoiceNo] = receiptNo; }
+    return { status: 200, receipt: issued[invoiceNo] };
+  }
+  // n8n's HTTP Request node retries a failed call up to 3 times before giving up.
+  function callWithRetries(invoiceNo) {
+    var res;
+    for (var t = 1; t <= TRIES_PER_CALL; t++) { res = etims(invoiceNo); if (res.status === 200) { res.tries = t; return res; } }
+    res.tries = TRIES_PER_CALL; return res;
+  }
+
+  var db = {};   // like the invoices table
+  samples.forEach(function (s) { var c = check(s); db[s.invoiceNo] = { inv: s, status: "new", attempts: 0, total: c.total, vat: c.vat, errors: [], receipt: null }; });
+
+  function log(code, title, detail) {
+    var ol = $("log"), empty = ol.querySelector(".empty"); if (empty) empty.parentNode.remove();
+    var li = document.createElement("li"), cls = { "200": "c200", "202": "c202", "409": "c409", "422": "c422", "503": "c503", "DLQ": "cdead" }[code] || "cinfo";
+    li.innerHTML = '<span class="code ' + cls + '"></span><span class="msg"><b></b><span></span></span>';
+    li.children[0].textContent = code; li.querySelector("b").textContent = title; li.querySelector(".msg span").textContent = detail || "";
+    ol.insertBefore(li, ol.firstChild);
+  }
+
+  // Workflow 1: the invoice intake webhook.
+  function intake(no) {
+    var row = db[no];
+    if (row.status !== "new") { log("409", no + " was already received", "Blocked so it is not sent to KRA twice. Its status is " + label(row).toLowerCase() + "."); return; }
+    var c = check(row.inv);
+    if (c.errors.length) { row.status = "rejected_validation"; row.errors = c.errors; log("422", no + " stopped before KRA", c.errors.length + " problems found, all listed at once. Nothing was sent to eTIMS."); return; }
+    var res = callWithRetries(no); row.attempts = 1;
+    if (res.status === 200) { row.status = "submitted"; row.receipt = res.receipt; log("200", no + " accepted by eTIMS", "Receipt no. " + res.receipt + " and signature saved." + (res.tries > 1 ? " Needed " + res.tries + " tries." : "")); }
+    else { row.status = "failed"; log("202", no + " queued for retry", "eTIMS answered 503 three times in a row. Saved to the retry queue (attempt 1 of " + MAX_ATTEMPTS + ")."); }
+  }
+
+  // Workflow 2: the retry queue.
+  function retryQueue() {
+    var queued = Object.keys(db).filter(function (k) { return db[k].status === "failed"; });
+    if (!queued.length) { log("info", "Retry queue is empty", "Nothing to resend."); return; }
+    queued.forEach(function (no) {
+      var row = db[no], res = callWithRetries(no);
+      if (res.status === 200) { row.attempts += 1; row.status = "submitted"; row.receipt = res.receipt; log("200", no + " went through on retry", "eTIMS is back. Receipt no. " + res.receipt + " saved."); }
+      else {
+        row.attempts += 1;
+        if (row.attempts >= MAX_ATTEMPTS) { row.status = "dead_letter"; log("DLQ", no + " moved to the dead-letter queue", "Failed " + row.attempts + " attempts. A person needs to look at it; it will be listed in the daily summary."); }
+        else log("503", no + " still failing", "eTIMS is still down. Attempt " + row.attempts + " of " + MAX_ATTEMPTS + ", will try again next run.");
+      }
+    });
+  }
+
+  function label(row) {
+    return { "new": "Not sent", submitted: "Submitted", rejected_validation: "Rejected", failed: "Queued", dead_letter: "Dead letter" }[row.status];
+  }
+
+  function render() {
+    var box = $("slips"); box.innerHTML = "";
+    samples.forEach(function (s) {
+      var row = db[s.invoiceNo], el = document.createElement("article");
+      var cls = row.status === "rejected_validation" ? "rejected" : row.status;
+      el.className = "slip";
+      var lines = s.items.map(function (it) { return "<tr><td>" + it.qty + " x " + esc(it.name) + "</td><td>" + money(it.qty * it.unitPrice) + "</td></tr>"; }).join("");
+      el.innerHTML = '<span class="stamp ' + cls + '">' + label(row).toUpperCase() + "</span>" +
+        '<div class="no">' + s.invoiceNo + '</div><div class="cust">' + esc(s.customer.name) + (s.customer.pin ? " · PIN " + esc(s.customer.pin) : "") + "</div>" +
+        "<table>" + lines + "</table>" +
+        '<div class="tot"><span>TOTAL KES</span><span>' + money(row.total) + "</span></div>" +
+        '<div class="vat"><span>VAT incl.</span><span>' + money(row.vat) + "</span></div>" +
+        (row.errors.length ? '<div class="why">Not sent to KRA:<ul>' + row.errors.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul></div>" : "") +
+        (row.receipt ? '<p class="note">eTIMS receipt no. ' + row.receipt + "</p>" : "") +
+        (row.status === "failed" ? '<p class="note">Attempt ' + row.attempts + " of " + MAX_ATTEMPTS + ". Waiting for the retry queue.</p>" : "") +
+        (row.status === "new" ? '<button class="send" data-no="' + s.invoiceNo + '">Send to eTIMS</button>' : "");
+      box.appendChild(el);
+    });
+    var anyQueued = Object.keys(db).some(function (k) { return db[k].status === "failed"; });
+    var anyNew = Object.keys(db).some(function (k) { return db[k].status === "new"; });
+    $("retry").disabled = !anyQueued;
+    $("send-all").disabled = !anyNew;
+    $("again").disabled = db["INV-1001"].status === "new";
+  }
+
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  // Workflow 3: the daily summary email.
+  function summary() {
+    var rows = Object.keys(db).map(function (k) { return db[k]; });
+    var sub = rows.filter(function (r) { return r.status === "submitted"; });
+    var problems = rows.filter(function (r) { return r.status === "rejected_validation" || r.status === "failed" || r.status === "dead_letter"; });
+    var tot = sub.reduce(function (s, r) { return round2(s + r.total); }, 0), vat = sub.reduce(function (s, r) { return round2(s + r.vat); }, 0);
+    var count = function (st) { return rows.filter(function (r) { return r.status === st; }).length; };
+    $("email").innerHTML =
+      '<div class="hdr">To: finance@example.com<br>Subject: eTIMS daily summary: ' + sub.length + " submitted, " + problems.length + " need attention</div>" +
+      "<table><tr><th>Submitted to eTIMS</th><td class=n>" + sub.length + "</td></tr><tr><th>Total sales (KES)</th><td class=n>" + money(tot) + "</td></tr>" +
+      "<tr><th>VAT included (KES)</th><td class=n>" + money(vat) + "</td></tr><tr><th>Rejected before KRA</th><td class=n>" + count("rejected_validation") + "</td></tr>" +
+      "<tr><th>Waiting in retry queue</th><td class=n>" + count("failed") + "</td></tr><tr><th>Dead letter</th><td class=n>" + count("dead_letter") + "</td></tr>" +
+      "<tr><th>Not sent yet</th><td class=n>" + count("new") + "</td></tr></table>" +
+      "<h3>Needs attention</h3>" + (problems.length ? "<table>" + problems.map(function (r) {
+        return "<tr><td>" + r.inv.invoiceNo + "</td><td>" + esc(r.inv.customer.name) + "</td><td>" + label(r) + "</td><td class=n>" + money(r.total) + "</td></tr>"; }).join("") + "</table>" : "<p>Nothing. Every invoice went through.</p>");
+    $("email-wrap").hidden = false;
+    log("info", "Summary emailed to finance", sub.length + " submitted, KES " + money(tot) + " in sales, " + problems.length + " need attention.");
+    $("email-wrap").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
+
+  $("slips").addEventListener("click", function (e) { var no = e.target.getAttribute("data-no"); if (no) { intake(no); render(); } });
+  $("send-all").addEventListener("click", function () { samples.forEach(function (s) { if (db[s.invoiceNo].status === "new") intake(s.invoiceNo); }); render(); });
+  $("retry").addEventListener("click", function () { retryQueue(); render(); });
+  $("again").addEventListener("click", function () { intake("INV-1001"); render(); });
+  $("summary").addEventListener("click", summary);
+  render();
+})();
+</script>
+</body>
+</html>
